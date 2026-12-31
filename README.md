@@ -1,73 +1,137 @@
 # Fitjectory
 
-Search Indeed and LinkedIn for AI/ML or software development roles in India, Dubai, or Singapore. Paste a job description, review its extracted requirements, and compare them against your saved resume and confirmed skills.
+Fitjectory helps you discover job openings across public feeds and company career boards, rank roles against your resume, and compare job descriptions against your verified skills using AI.
+
+## Features
+
+- **Multi-source job search:** Searches free public job feeds and location-specific employer ATS boards in parallel, with optional JSearch fallback. Filter by role, location, experience level, and job type.
+- **AI resume fit ranking:** Scores openings against your uploaded resume, GitHub skills, and profile evidence using Gemini Decision models with generative model fallback.
+- **Skill-gap analysis:** Extracts `Required` and `Preferred` skills from any job posting URL or pasted description and compares them semantically against your profile with verbatim evidence quotes.
+- **Persistent profile:** Stores your uploaded PDF or DOCX resume (up to 5 MB), extracted skills, and optional GitHub and LinkedIn OAuth links in PostgreSQL.
+- **AI help assistant:** Provides multi-turn app and resume guidance through an optional RAG backend with NVIDIA NIM fallback.
+
+## Before you begin
+
+Install the following tools:
+
+- Python 3.10 or later
+- Git
 
 ## Run locally
 
-Use Python 3.10 or later.
+Follow these steps to run Fitjectory on your machine with SQLite:
+
+1. Clone the repository and enter the project directory:
+
+   ```bash
+   git clone https://github.com/Edward-Samuel/Fitjectory.git
+   cd Fitjectory
+   ```
+
+2. Create and activate a virtual environment, then install dependencies:
+
+   ```bash
+   python3 -m venv .venv
+   source .venv/bin/activate
+   pip install -r requirements.txt
+   ```
+
+3. Create a `.env` file in the project root with your configuration:
+
+   ```env
+   DJANGO_DEBUG=1
+   DJANGO_SECRET_KEY=REPLACE_WITH_A_RANDOM_SECRET
+   DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1
+   GEMINI_API_KEY=YOUR_GEMINI_API_KEY
+   ```
+
+   Replace `REPLACE_WITH_A_RANDOM_SECRET` with a random string and `YOUR_GEMINI_API_KEY` with a key from Google AI Studio. See [Environment variables](#environment-variables) for optional database, job feed, OAuth, and RAG settings.
+
+4. Apply database migrations and start the development server:
+
+   ```bash
+   python manage.py migrate
+   python manage.py runserver
+   ```
+
+5. Open `http://localhost:8000` in your browser and create an account.
+
+To verify your setup, run the test suite:
 
 ```bash
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-python manage.py migrate
-python manage.py runserver
+DATABASE_URL= python manage.py test
 ```
 
-Open http://localhost:8000 and create an account. Use the same hostname throughout an OAuth flow. Local development defaults to SQLite. To use PostgreSQL, create the database and set `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, and `POSTGRES_PORT` before migrating.
+## Environment variables
 
-## Account connections
+Fitjectory reads configuration from environment variables or a local `.env` file.
 
-- Create a GitHub OAuth App with callback `http://localhost:8000/connect/github/callback/`. Set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`.
-- Enable Sign In with LinkedIn using OpenID Connect in your LinkedIn app. Register `http://localhost:8000/connect/linkedin/callback/` as its redirect URL and set `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET`. Use the registered HTTPS deployment URL when deploying.
-- Resume upload, job search links, and matching work independently of provider credentials. Uploaded resume files (PDF or DOCX, up to 5 MB) are stored persistently in PostgreSQL (`ProfileDocument`) alongside extracted text (up to 25,000 characters used for AI extraction and matching), and can be downloaded or removed on `/profile/`. Downloads require authentication and verify ownership.
+### Core and database
 
-For deployment, use HTTPS, set `DJANGO_DEBUG=0`, set a strong `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, and `DJANGO_CSRF_TRUSTED_ORIGINS` (comma-separated HTTPS origins, e.g. `https://your-app.example.com`). Run `python manage.py migrate && python manage.py createcachetable && python manage.py collectstatic --noinput`, then start with `gunicorn` (configured in `Procfile` using `tracker/wsgi.py`). PostgreSQL deployments automatically use Django's `DatabaseCache` (`tracker_cache_table`) for shared rate limiting and job lookup caching, or set `REDIS_URL` to use Redis instead. Optional HTTPS flags: `DJANGO_SSL_REDIRECT` (default `1` when `DJANGO_DEBUG=0`) and `DJANGO_HSTS_SECONDS` (default `31536000`). Run `python manage.py test` to check the workflow.
+The following variables control Django runtime and database storage:
 
-## Neon PostgreSQL
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `DJANGO_DEBUG` | No | `1` | Set to `0` in production. |
+| `DJANGO_SECRET_KEY` | Yes in prod | Dev fallback | Signing key for sessions and CSRF tokens. |
+| `DJANGO_ALLOWED_HOSTS` | Yes in prod | `localhost,127.0.0.1` | Comma-separated hostnames allowed to serve the app. |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | No | Derived from hosts | Comma-separated HTTPS origins when `DJANGO_DEBUG=0`. |
+| `DATABASE_URL` | No | SQLite | PostgreSQL connection URL with SSL (`postgres://...`). |
+| `REDIS_URL` | No | Database or local cache | Optional Redis URL for shared caching and rate limits. |
 
-Create a Neon project and copy its PostgreSQL connection string from **Connect**. Set it as the Django host's `DATABASE_URL` secret, then run `python manage.py migrate` against that database. The app requires SSL for this URL. `DATABASE_URL` takes precedence over the individual `POSTGRES_*` settings. Leave both unset for local SQLite. Migrations create the schema in Neon. Existing SQLite records require a separate data transfer.
+### AI models and chat
 
-## AI-powered extraction, matching, and help
+The following variables configure Gemini extraction, decision scoring, and help chat:
 
-Create a Gemini API key in Google AI Studio. Set `GEMINI_API_KEY` in the Django server environment. Optionally set `GEMINI_MODEL` to override the default `gemma-4-31b-it`.
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | Yes for AI | Empty | Google AI Studio key for extraction, matching, and ranking. |
+| `GEMINI_MODEL` | No | `gemma-4-31b-it` | Primary generative model for structured JSON tasks. |
+| `GEMINI_FALLBACK_MODELS` | No | Built-in list | Comma-separated fallback models on transient errors. |
+| `GEMINI_DECISION_MODELS` | No | `gemini-decision-2,gemini-decision-1` | Models for job fit scoring, visa, and experience checks. |
+| `NVIDIA_API_KEY` | No | Empty | Enables the AI help chat widget. |
+| `NVIDIA_CHAT_MODEL` | No | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | Model used by the NVIDIA chat fallback. |
+| `RAG_API_BASE_URL` | No | Empty | Base URL of your FastAPI RAG service for resume indexing and chat. |
+| `RAG_API_KEY` | No | Empty | API key sent as `X-API-Key` to the RAG service. |
 
-All skill intelligence uses Gemini with structured JSON output and no regex or rule-based skill fallback:
-- **Job-description extraction:** Extracts and normalizes skills, classifies requirement levels (`Required`, `Preferred`, `Unspecified`), and verifies returned quotes verbatim against the description.
-- **Profile evidence extraction:** Identifies and normalizes skills from uploaded/pasted resumes and confirmed GitHub skills (legacy LinkedIn text/PDF columns remain untouched in the database for backwards compatibility but are not sent to AI). Extracted results are cached per profile content hash to avoid redundant calls.
-- **Semantic skill-gap matching:** Compares job requirements semantically against the user's profile sources (e.g., matching `K8s` with `Kubernetes`), returning concise match reasoning and verbatim evidence quotes from matched profile text. Source labels are validated against non-empty profile sources and coverage percentages are computed in Python from the per-row results.
-- **GitHub skill discovery:** Fetches public repository READMEs in parallel and extracts skills with Gemini, validating returned links against fetched repository URLs. Users can confirm skills from either public URL scans or OAuth-linked GitHub suggestions.
+### Job search and OAuth
 
-Models are ordered from highest allocated quota (RPD/RPM) to lowest: `gemma-4-31b-it` (primary, 14.4K RPD), followed by `gemma-4-26b-a4b-it` (14.4K RPD), `gemini-3.5-flash-lite` (500 RPD), `gemini-3.1-flash-lite` (500 RPD), `gemini-2.5-flash-lite` (20 RPD, 10 RPM), `gemini-3.8-flash`, `gemini-3.6-flash`, `gemini-3-flash`, `gemini-4-hydrogen`, `gemini-helium`, and `gemini-4-helium` (20 RPD, 5 RPM). On transient errors (`404`, `429`, `500`, `502`, `503`, `504`, `response schema rejected`, or timeout) it advances down the list. Set `GEMINI_FALLBACK_MODELS` to a comma-separated model list to change the order, or set it to an empty value to disable model fallback. If `GEMINI_API_KEY` is missing or all models are unavailable, the UI reports AI unavailability instead of falling back to regex matching. Token usage is logged via `usage_metadata`, and per-user rate limits protect extraction, matching, GitHub import, and help-chat quotas.
+The following variables enable optional job search providers and account linking:
 
-### AI help assistant
+| Variable | Required | Default | Description |
+| --- | --- | --- | --- |
+| `ENABLE_FREE_JOB_FEEDS` | No | `1` | Set to `0` to disable free public feeds and ATS boards. |
+| `JSEARCH_API_KEY` | No | Empty | OpenWeb Ninja key for JSearch fallback and LinkedIn URL import. |
+| `USAJOBS_API_KEY` | No | Empty | Optional API key for US federal listings via USAJOBS. |
+| `USAJOBS_USER_AGENT` | No | Empty | Email address registered with your USAJOBS API key. |
+| `ARBEITSAGENTUR_API_KEY` | No | Empty | Optional client ID (such as `jobboerse-jobsuche`) for Germany. |
+| `GITHUB_CLIENT_ID` | No | Empty | GitHub OAuth app client ID (`/connect/github/callback/`). |
+| `GITHUB_CLIENT_SECRET` | No | Empty | GitHub OAuth app client secret. |
+| `LINKEDIN_CLIENT_ID` | No | Empty | LinkedIn OpenID Connect client ID (`/connect/linkedin/callback/`). |
+| `LINKEDIN_CLIENT_SECRET` | No | Empty | LinkedIn OpenID Connect client secret. |
 
-Set `NVIDIA_API_KEY` (and optionally `NVIDIA_CHAT_MODEL`) to enable the multi-turn in-app help chat widget. All questions (plus the last 6 sanitized conversation turns) are sent directly to the configured chat model with app usage instructions only—no user profile data or regex topic interception. For lower latency on simple Q&A, override `NVIDIA_CHAT_MODEL` with a fast non-reasoning instruct model available on your NVIDIA endpoint.
+You can also override default ATS company slugs with `ATS_GREENHOUSE_BOARDS`, `ATS_LEVER_SITES`, `ATS_ASHBY_BOARDS`, `ATS_RECRUITEE_COMPANIES`, `ATS_SMARTRECRUITERS_COMPANIES`, and `ATS_WORKABLE_COMPANIES`. When left unset, Fitjectory queries a built-in list of verified boards tailored to the selected market.
 
-## Optional RAG backend integration (`RAG-based-chatbot`)
+## How job search works
 
-Set `RAG_API_BASE_URL` to your FastAPI RAG service (for example `https://rag-chatbot-api-1g9h.onrender.com`), and optionally `RAG_API_KEY` (sent as `X-API-Key`). When configured:
-- Uploaded resumes (full PDF/DOCX binary) or pasted resume text are mirrored to the user's isolated Pinecone namespace (`st_<uuid>`) via `/ingest/file` or `/ingest/text`; replacing or removing a resume deletes the old vectors via `/documents/{user_id}/{doc_id}`.
-- Saved/rerun job skill-gap analyses are indexed via `/ingest/text` and deleted from Pinecone when removed from history.
-- Skill-gap matching calls `POST /documents/retrieve` to enrich `Resume` context with semantically relevant chunks from the entire uploaded document (useful beyond 25,000 characters).
-- The chat widget tries the RAG backend's `/chat/stream` (Firestore session) first and falls back to NVIDIA if the RAG backend is asleep or unavailable. Clicking **Clear** also clears the Firestore chat session via `/help-chat/clear/`.
+1. **Primary feeds:** Fitjectory queries Jobs Every Hour, Dev Global Jobs, Remotive, Jobicy, Himalayas, Remote OK, Youth4work (India), Arbeitnow (Europe/UK), optional government feeds (USAJOBS and Arbeitsagentur), and top company ATS boards for your selected location in parallel.
+2. **Filtering and fallback:** Results are filtered by role keywords, experience level, job type, and location. If free feeds return no matching listings and `JSEARCH_API_KEY` is set, Fitjectory falls back to JSearch.
+3. **Enrichment and ranking:** Decision models classify visa sponsorship and fill missing experience levels, then score listings against your resume when **Use my resume context** is enabled.
 
-## LinkedIn profile link
+## Deploy to production
 
-Save a personal LinkedIn profile URL as a reference on `/profile/`. Basic account details (name and account ID) come from the optional LinkedIn OpenID Connect connection.
+Fitjectory includes both a [Dockerfile](Dockerfile) and a [Procfile](Procfile) for container or Python buildpack hosts such as Render.
 
-## In-app job search
+1. Push your code to GitHub and create a web service pointing to the `main` branch.
+2. Set `DJANGO_DEBUG=0`, a strong `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`, `DATABASE_URL`, and your API keys in the host's environment settings.
+3. Use the following build and start commands (or deploy directly with the `Dockerfile`):
 
-In-app job search combines free public job feeds and direct employer ATS boards with optional JSearch results:
-- **No-key public feeds** (enabled by default via `ENABLE_FREE_JOB_FEEDS=1`): **Jobs Every Hour**, **Jobicy**, **Himalayas**, **Remote OK**, **Youth4work** (India), and **Arbeitnow** (Europe/UK & remote), plus direct employer ATS feeds from **Greenhouse** (`ATS_GREENHOUSE_BOARDS`), **Lever** (`ATS_LEVER_SITES`), and **Ashby** (`ATS_ASHBY_BOARDS`).
-- **Optional JSearch enrichment**: Subscribe to the [JSearch Free plan](https://www.openwebninja.com/api/jsearch) in the OpenWeb Ninja portal and set `JSEARCH_API_KEY` in the Django server environment or local `.env`. If `JSEARCH_API_KEY` is omitted or hits its monthly quota, the free public feeds and ATS boards continue serving results.
+   ```bash
+   # Build
+   pip install -r requirements.txt && python manage.py collectstatic --noinput
 
-Run `python manage.py migrate` to add the search cache and job-analysis association. Existing profiles and analyses are preserved.
+   # Start
+   python manage.py migrate --noinput && python manage.py createcachetable && gunicorn tracker.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 60
+   ```
 
-Click **Search jobs** to load up to ten results for the selected role and market. Search results are shared across users and refreshed on demand after 24 hours. If the provider fails, the dashboard can show cached listings up to seven days old. Detail pages reuse the cached search data. Ranked scores are private and reflect the user's latest saved analysis of that listing. Listings with no required skills have no percentage.
-
-The provider documents support for India (`in`), the UAE (`ae`, queried as Dubai), and Singapore (`sg`), and caps the free plan at 200 requests per month. [OpenWeb Ninja's terms](https://www.openwebninja.com/terms) allow API data in broader products subject to original-source rights and terms, and restrict redistribution as a competing standalone dataset or API.
-
-### Import uncached LinkedIn job links
-
-To enable direct import by numeric LinkedIn job ID, subscribe to the separate [OpenWeb Ninja Real-Time LinkedIn Data Free plan](https://www.openwebninja.com/api/real-time-linkedin-data) using the same OpenWeb Ninja account as JSearch. Both job-data endpoints use `JSEARCH_API_KEY`. LinkedIn account linking uses its own OAuth credentials. The dashboard checks its JSearch cache first and offers manual entry when the provider has no description or is unavailable.
+4. Register your production OAuth callback URLs (`https://YOUR_HOST/connect/github/callback/` and `https://YOUR_HOST/connect/linkedin/callback/`) in your GitHub and LinkedIn developer settings.
