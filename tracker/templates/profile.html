@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Your profile · Fitjectory{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <a class="breadcrumb" href="{% url 'home' %}">← Back to dashboard</a>
+    <h1>Your profile</h1>
+    <p>Persistently store your resume, manage AI skill evidence, and connect accounts.</p>
+  </div>
+</div>
+
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+
+<div class="grid grid-profile">
+  <div class="stack">
+    <section class="card" id="your-profile">
+      <div class="card-head">
+        <h2>Resume &amp; profile details</h2>
+        <span class="badge">Max 5 MB per file</span>
+      </div>
+      <p class="card-sub">Original PDF/DOCX files are stored securely in PostgreSQL alongside extracted text for AI matching.</p>
+
+      {% if resume_doc %}
+      <div class="saved-doc">
+        <div class="doc-info">
+          <span class="doc-icon" aria-hidden="true">DOC</span>
+          <div style="min-width:0">
+            <span class="doc-name">{{ resume_doc.filename }}</span>
+            <small>Saved resume · {{ resume_doc.size|filesizeformat }} · <time class="local-dt" datetime="{{ resume_doc.uploaded_at|date:'c' }}" data-format="datetime">{{ resume_doc.uploaded_at|date:"M j, Y H:i" }}</time></small>
+          </div>
+        </div>
+        <div class="doc-actions">
+          <a class="btn btn-secondary btn-sm" href="{% url 'download_document' 'resume' %}">Download</a>
+          <form method="post" action="{% url 'remove_resume' %}" data-no-loading data-confirm="Remove your saved resume file and extracted text?">{% csrf_token %}
+            <button type="submit" class="btn-danger-outline btn-sm">Remove</button>
+          </form>
+        </div>
+      </div>
+      {% elif has_resume_text %}
+      <div class="saved-doc">
+        <div class="doc-info">
+          <span class="doc-icon" aria-hidden="true">TXT</span>
+          <div style="min-width:0">
+            <span class="doc-name">Saved resume text</span>
+            <small>Stored in your profile for AI skill matching</small>
+          </div>
+        </div>
+        <div class="doc-actions">
+          <form method="post" action="{% url 'remove_resume' %}" data-no-loading data-confirm="Clear your saved resume text?">{% csrf_token %}
+            <button type="submit" class="btn-danger-outline btn-sm">Remove</button>
+          </form>
+        </div>
+      </div>
+      {% endif %}
+
+      <form id="profile-form" method="post" enctype="multipart/form-data" data-no-loading>{% csrf_token %}
+        {% if profile_form.non_field_errors %}{{ profile_form.non_field_errors }}{% endif %}
+
+        <div class="form-section" style="border-top:none;margin-top:0;padding-top:4px">
+          <div class="form-section-title">Resume</div>
+          <div class="field">
+            <label for="{{ profile_form.resume_file.id_for_label }}">{{ profile_form.resume_file.label }}</label>
+            {{ profile_form.resume_file.errors }}
+            {{ profile_form.resume_file }}
+            {% if resume_doc %}
+            <label class="checkbox-line">{{ profile_form.remove_resume_file }} Remove saved resume file</label>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="form-section">
+          <div class="form-section-title">Profile Links</div>
+          <div class="field-row">
+            <div class="field">
+              <label for="{{ profile_form.github_url.id_for_label }}">{{ profile_form.github_url.label }}</label>
+              {{ profile_form.github_url.errors }}
+              {{ profile_form.github_url }}
+            </div>
+            <div class="field">
+              <label for="{{ profile_form.linkedin_url.id_for_label }}">{{ profile_form.linkedin_url.label }}</label>
+              {{ profile_form.linkedin_url.errors }}
+              {{ profile_form.linkedin_url }}
+            </div>
+          </div>
+        </div>
+
+        <div id="profile-upload-progress" class="upload-progress" hidden>
+          <div class="upload-progress-top">
+            <span id="upload-status-text" role="status" aria-live="polite">Uploading resume…</span>
+            <span id="upload-status-pct" class="badge badge-accent">0%</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+            <div id="upload-progress-fill" class="progress-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div class="form-actions">
+          <button type="submit">Save profile</button>
+          <a class="btn btn-secondary" href="{% url 'home' %}">Cancel</a>
+        </div>
+      </form>
+
+      {% if linkedin_url %}
+      <div class="form-section">
+        <a href="{{ linkedin_url }}" target="_blank" rel="noopener">Open saved LinkedIn profile ↗</a>
+        {% if linkedin %}
+        <small style="margin-top:4px">LinkedIn supplied basic account details for {{ linkedin.name }}.</small>
+        {% else %}
+        <small style="margin-top:4px">LinkedIn does not provide profile details from the URL alone. Link your account for basic details.</small>
+        {% endif %}
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head">
+        <div class="card-title-group">
+          <h2>Skill evidence</h2>
+          {% if evidence %}<span class="badge badge-accent">{{ evidence|length }}</span>{% endif %}
+        </div>
+        <span class="badge">AI Extracted</span>
+      </div>
+      {% if evidence %}
+      <ul class="chip-list">
+        {% for skill, sources in evidence.items %}
+        <li class="skill-chip">
+          <strong>{{ skill }}</strong>
+          <span>· {{ sources|join:", " }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty-state">Upload a resume or confirm GitHub skills to build your AI skill evidence profile.</div>
+      {% endif %}
+      {% if confirmed_skills %}
+      <h3>Confirmed GitHub skills</h3>
+      <ul class="chip-list">
+        {% for skill in confirmed_skills %}
+        <li class="skill-chip">
+          <strong>{{ skill }}</strong>
+          <form method="post" action="{% url 'remove_github_skill' %}" class="chip-remove-form" data-no-loading>{% csrf_token %}
+            <input type="hidden" name="skill" value="{{ skill }}">
+            <button type="submit" class="chip-remove" aria-label="Remove {{ skill }}" title="Remove {{ skill }}">×</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Connected accounts</h2>
+      </div>
+
+      {% if github_url %}
+      <div class="account-row">
+        <div class="account-label">
+          <strong>Public GitHub</strong>
+          <small><a href="{{ github_url }}" target="_blank" rel="noopener">{{ github_url }} ↗</a></small>
+        </div>
+        <form method="post" action="{% url 'import_github' %}">{% csrf_token %}
+          <button class="btn-soft btn-sm" data-loading-text="Scanning…">Find skills in public repositories</button>
+        </form>
+      </div>
+      {% if public_github_skills %}
+      <h3>Public GitHub suggestions</h3>
+      <p class="card-sub" style="margin-top:0">Select the skills you can confirm to add them to your profile.</p>
+      <form method="post" action="{% url 'confirm_github_skills' %}">{% csrf_token %}
+        <ul class="suggestion-list">
+          {% for skill, repos in public_github_skills.items %}
+          <li>
+            <label><input type="checkbox" name="github_skills" value="{{ skill }}"> {{ skill }}</label>
+            <span class="repo-links">{% for repo in repos %}<a href="{{ repo }}" target="_blank" rel="noopener">repo ↗</a>{% endfor %}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        <button class="btn-sm">Add selected skills to profile</button>
+      </form>
+      {% endif %}
+      {% endif %}
+
+      <div class="account-row">
+        <div class="account-label">
+          <strong>GitHub OAuth</strong>
+          {% if github %}<small><span class="badge badge-success">Connected</span> {{ github.name }}</small>
+          {% elif github_configured %}<small>Not linked</small>
+          {% else %}<small><span class="badge badge-warn">Not configured</span> Add <code>GITHUB_CLIENT_ID</code> &amp; <code>GITHUB_CLIENT_SECRET</code> in <code>.env</code></small>{% endif %}
+        </div>
+        {% if github %}
+        <form method="post" action="{% url 'disconnect' 'github' %}" data-no-loading>{% csrf_token %}
+          <button class="secondary btn-sm">Disconnect</button>
+        </form>
+        {% elif github_configured %}
+        <form method="post" action="{% url 'connect' 'github' %}" data-no-loading>{% csrf_token %}
+          <button class="secondary btn-sm">Link GitHub</button>
+        </form>
+        {% else %}
+        <button class="secondary btn-sm" type="button" disabled>Link GitHub</button>
+        {% endif %}
+      </div>
+
+      {% if github and github_suggestions %}
+      <h3>GitHub OAuth suggestions</h3>
+      <p class="card-sub" style="margin-top:0">Select the skills you can confirm to use them in comparisons.</p>
+      <form method="post" action="{% url 'confirm_github_skills' %}">{% csrf_token %}
+        <input type="hidden" name="source" value="oauth">
+        <ul class="suggestion-list">
+          {% for skill, repos in github_suggestions.items %}
+          <li>
+            <label><input type="checkbox" name="github_skills" value="{{ skill }}"> {{ skill }}</label>
+            <span class="repo-links">{% for repo in repos %}<a href="{{ repo }}" target="_blank" rel="noopener">repo ↗</a>{% endfor %}</span>
+          </li>
+          {% endfor %}
+        </ul>
+        <button class="btn-sm">Add selected skills to profile</button>
+      </form>
+      {% endif %}
+
+      <div class="account-row" style="margin-bottom:0">
+        <div class="account-label">
+          <strong>LinkedIn OAuth</strong>
+          {% if linkedin %}<small><span class="badge badge-success">Connected</span> {{ linkedin.name }}</small>
+          {% elif linkedin_configured %}<small>Not linked</small>
+          {% else %}<small><span class="badge badge-warn">Not configured</span> Add <code>LINKEDIN_CLIENT_ID</code> &amp; <code>LINKEDIN_CLIENT_SECRET</code> in <code>.env</code></small>{% endif %}
+        </div>
+        {% if linkedin %}
+        <form method="post" action="{% url 'disconnect' 'linkedin' %}" data-no-loading>{% csrf_token %}
+          <button class="secondary btn-sm">Disconnect</button>
+        </form>
+        {% elif linkedin_configured %}
+        <form method="post" action="{% url 'connect' 'linkedin' %}" data-no-loading>{% csrf_token %}
+          <button class="secondary btn-sm">Link LinkedIn</button>
+        </form>
+        {% else %}
+        <button class="secondary btn-sm" type="button" disabled>Link LinkedIn</button>
+        {% endif %}
+      </div>
+    </section>
+
+    <details class="card danger-zone">
+      <summary>Danger zone · Account settings</summary>
+      <p class="card-sub" style="margin-top:8px">Deleting your account permanently removes your profile, saved documents, connections, and analysis history.</p>
+      <form method="post" action="{% url 'delete_account' %}" data-no-loading>{% csrf_token %}
+        <label class="checkbox-line" style="margin-bottom:12px"><input type="checkbox" name="confirm" required> Confirm permanent account deletion</label>
+        <button class="danger btn-sm">Delete account and data</button>
+      </form>
+    </details>
+  </div>
+</div>
+<script src="{% static 'profile-upload.js' %}?v=1" defer></script>
+{% endblock %}

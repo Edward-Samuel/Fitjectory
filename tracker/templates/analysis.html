@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title|default:"Job skill comparison" }} · Fitjectory{% endblock %}
+{% block content %}
+<section class="card card-narrow">
+  <a class="breadcrumb" href="{% url 'home' %}">← Back to dashboard</a>
+  <div class="page-head" style="margin-bottom:12px">
+    <div>
+      <h1>{{ item.title|default:"Job skill comparison" }}</h1>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center">
+        {% if item.company %}<span class="badge">{{ item.company }}</span>{% endif %}
+        <span class="badge"><time class="local-dt" datetime="{{ item.created|date:'c' }}" data-format="date">{{ item.created|date:"M j, Y" }}</time></span>
+      </div>
+    </div>
+    {% if item.url %}<a class="btn btn-secondary btn-sm" href="{{ item.url }}" target="_blank" rel="noopener">Open listing ↗</a>{% endif %}
+  </div>
+
+  {% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+
+  {% if item.result.total %}
+  <div class="coverage-panel">
+    <div class="coverage-top">
+      <p class="coverage-text">{{ item.result.matched }} of {{ item.result.total }} required skills matched</p>
+      <span class="coverage-pct">{% widthratio item.result.matched item.result.total 100 %}%</span>
+    </div>
+    <div class="progress-track" role="progressbar" aria-valuenow="{% widthratio item.result.matched item.result.total 100 %}" aria-valuemin="0" aria-valuemax="100">
+      <div class="progress-fill" style="width:{% widthratio item.result.matched item.result.total 100 %}%"></div>
+    </div>
+  </div>
+  {% else %}
+  <p class="notice">No skills are marked as required. Add explicit requirements from the listing to calculate coverage.</p>
+  {% endif %}
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Skill</th>
+          <th scope="col">Requirement</th>
+          <th scope="col">Profile evidence</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in item.result.rows %}
+        <tr>
+          <th scope="row">{{ row.skill }}</th>
+          <td>
+            <span class="badge {% if row.level == 'Required' %}badge-info{% elif row.level == 'Preferred' %}badge-accent{% endif %}">{{ row.level }}</span>
+            {% if row.quote %}<div class="evidence-quote">{{ row.quote }}</div>{% endif %}
+          </td>
+          <td>
+            {% if row.sources %}
+            <span class="badge badge-success">✓ Matched</span>
+            <div class="source-chips">{% for src in row.sources %}<span class="badge">{{ src }}</span>{% endfor %}</div>
+            {% else %}
+            <span class="badge badge-danger">No evidence found</span>
+            {% endif %}
+            {% if row.match_reason %}<div class="reason">{{ row.match_reason }}</div>{% endif %}
+            {% if row.evidence_quote %}<div class="evidence-quote">“{{ row.evidence_quote }}”</div>{% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <details>
+    <summary>View full job description</summary>
+    <div class="description">{{ item.description|linebreaksbr }}</div>
+  </details>
+
+  <div class="analysis-actions">
+    <div class="analysis-actions-group">
+      <form method="post" action="{% url 'rerun' item.pk %}">{% csrf_token %}
+        <button data-loading-text="Re-analyzing…">Compare with current profile</button>
+      </form>
+      <a class="btn btn-secondary" href="{% url 'export_analysis' item.pk %}">Export Markdown</a>
+    </div>
+    <form method="post" action="{% url 'delete_analysis' item.pk %}" data-no-loading data-confirm="Delete this analysis permanently? This cannot be undone.">{% csrf_token %}
+      <button class="btn-danger-outline btn-sm">Delete analysis</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

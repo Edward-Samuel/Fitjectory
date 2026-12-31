@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ listing.title }} · Fitjectory{% endblock %}
+{% block content %}
+<section class="card card-narrow">
+  <a class="breadcrumb" href="{% url 'home' %}#matching-jobs">← Back to matching jobs</a>
+  <h1>{{ listing.title }}</h1>
+  <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;align-items:center">
+    {% if listing.company %}<span class="badge">{{ listing.company }}</span>{% endif %}
+    {% if listing.location %}<span class="badge">{{ listing.location }}</span>{% endif %}
+    {% if listing.employment_type %}<span class="badge">{{ listing.employment_type }}</span>{% endif %}
+    {% if listing.is_remote %}<span class="badge badge-info">Remote</span>{% endif %}
+    {% if listing.experience %}<span class="badge">{{ listing.experience }}</span>{% endif %}
+    {% if listing.salary %}<span class="badge badge-success">{{ listing.salary }}</span>{% endif %}
+    {% if listing.visa_sponsorship %}<span class="badge {% if listing.visa_sponsorship == 'Visa sponsorship' %}badge-success{% else %}badge-warn{% endif %}">{{ listing.visa_sponsorship }}</span>{% endif %}
+    {% if listing.publisher %}<span class="badge badge-info">Listed on {{ listing.publisher }}</span>{% endif %}
+  </div>
+
+  <div class="actions" style="margin-top:18px">
+    {% if can_analyze %}
+    <form method="post" style="margin:0">{% csrf_token %}<button data-loading-text="Extracting requirements…">Find Skill Gaps</button></form>
+    {% endif %}
+    {% if listing.url %}<a class="btn btn-secondary" href="{{ listing.url }}" target="_blank" rel="noopener noreferrer">Open original listing ↗</a>{% endif %}
+  </div>
+
+  {% if not can_analyze %}
+  <p class="notice" style="margin-top:18px">The listing has too little description to compare. If you can get the full description, <a href="{% url 'home' %}#manual-analysis">paste it into Analyze a job</a>.</p>
+  {% endif %}
+
+  {% if listing.description %}
+  <div class="form-section">
+    <div class="form-section-title">Job Description</div>
+    <div class="description">{{ listing.description|linebreaksbr }}</div>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

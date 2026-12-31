@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Review requirements · Fitjectory{% endblock %}
+{% block content %}
+<section class="card card-narrow">
+  <a class="breadcrumb" href="{% url 'home' %}">← Back to dashboard</a>
+  <div class="page-head" style="margin-bottom:16px">
+    <div>
+      <h1>Review job requirements</h1>
+      <p>Edit, add, or remove AI-extracted requirements before running semantic matching against your profile.</p>
+    </div>
+    <span class="badge badge-accent">Step 2 of 2</span>
+  </div>
+
+  {% if error %}<p role="alert" class="errorlist">{{ error }}</p>{% endif %}
+  {% if not requirements %}<p class="notice">Add the skills from the listing below, or paste a fuller description.</p>{% endif %}
+
+  <form method="post" action="{% url 'analyze' %}">{% csrf_token %}
+    <input type="hidden" name="extraction" value="{{ extraction }}">
+    {% if job.non_field_errors %}{{ job.non_field_errors }}{% endif %}
+
+    <div class="field-row">
+      <div class="field">
+        <label for="{{ job.title.id_for_label }}">{{ job.title.label }}</label>
+        {{ job.title.errors }}
+        {{ job.title }}
+      </div>
+      <div class="field">
+        <label for="{{ job.company.id_for_label }}">{{ job.company.label }}</label>
+        {{ job.company.errors }}
+        {{ job.company }}
+      </div>
+    </div>
+    <div class="field">
+      <label for="{{ job.url.id_for_label }}">{{ job.url.label }}</label>
+      {{ job.url.errors }}
+      {{ job.url }}
+    </div>
+    <div class="field">
+      <label for="{{ job.description.id_for_label }}">{{ job.description.label }}</label>
+      {{ job.description.errors }}
+      {{ job.description }}
+    </div>
+
+    <div class="form-section">
+      <div class="form-section-title">Extracted Requirements</div>
+      <label for="requirements" style="display:none">Requirements</label>
+      <div id="requirements-editor" hidden></div>
+      <textarea id="requirements" name="requirements" rows="8" maxlength="10000" required>{{ requirements }}</textarea>
+    </div>
+
+    <div class="form-actions">
+      <button data-loading-text="Matching skills with AI…">Compare with my profile</button>
+      <a class="btn btn-secondary" href="{% url 'home' %}">Cancel</a>
+    </div>
+  </form>
+</section>
+<script src="{% static 'review-editor.js' %}" defer></script>
+{% endblock %}

@@ -1,0 +1,209 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}Dashboard · Fitjectory{% endblock %}
+{% block content %}
+<div class="page-head">
+  <div>
+    <h1>Dashboard</h1>
+    <p>Discover openings, extract role requirements, and compare them against your saved profile with AI.</p>
+  </div>
+  <a class="btn btn-soft" href="#manual-analysis">Analyze a job link ↗</a>
+</div>
+
+{% if notice %}<p class="notice" role="status">{{ notice }}</p>{% endif %}
+
+<div class="stats-row" aria-label="Account summary">
+  <div class="stat-card">
+    <span class="stat-label">Verified AI Skills</span>
+    <span class="stat-value">{{ evidence_count }}</span>
+    <span class="stat-meta">{% if evidence_count %}<a href="{% url 'profile' %}">View skill evidence →</a>{% else %}<a href="{% url 'profile' %}">Add profile evidence →</a>{% endif %}</span>
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Saved Resume</span>
+    {% if resume_doc %}
+    <span class="stat-value" style="font-size:1.05rem">{{ resume_doc.filename }}</span>
+    <span class="stat-meta">{{ resume_doc.size|filesizeformat }} · <a href="{% url 'download_document' 'resume' %}">Download</a> · <a href="{% url 'profile' %}">Update</a></span>
+    {% elif has_profile_text %}
+    <span class="stat-value" style="font-size:1.05rem">Text saved</span>
+    <span class="stat-meta"><a href="{% url 'profile' %}">Upload PDF/DOCX →</a></span>
+    {% else %}
+    <span class="stat-value" style="font-size:1.05rem;color:var(--warn)">Not uploaded</span>
+    <span class="stat-meta"><a href="{% url 'profile' %}">Upload resume →</a></span>
+    {% endif %}
+  </div>
+  <div class="stat-card">
+    <span class="stat-label">Saved Analyses</span>
+    <span class="stat-value">{{ history|length }}</span>
+    <span class="stat-meta">{% if history %}Latest: <time class="local-dt" datetime="{{ history.0.created|date:'c' }}" data-format="date">{{ history.0.created|date:"M j, Y" }}</time>{% else %}Run your first comparison{% endif %}</span>
+  </div>
+</div>
+
+<div class="grid">
+  <div class="stack">
+    <section class="card">
+      <div class="card-head">
+        <h2>Job search</h2>
+      </div>
+      <form method="post">{% csrf_token %}
+        <input type="hidden" name="action" value="search">
+        <div class="search-grid">
+          <div class="field">
+            <label for="{{ search.role.id_for_label }}">{{ search.role.label }}</label>
+            {{ search.role.errors }}
+            {{ search.role }}
+            <datalist id="role-options">
+              {% for option in role_options %}<option value="{{ option }}">{% endfor %}
+            </datalist>
+          </div>
+          <div class="field">
+            <label for="{{ search.market.id_for_label }}">{{ search.market.label }}</label>
+            {{ search.market.errors }}
+            {{ search.market }}
+            <datalist id="market-options">
+              {% for option in market_options %}<option value="{{ option }}">{% endfor %}
+            </datalist>
+          </div>
+        </div>
+        <div class="search-grid">
+          <div class="field">
+            <label for="{{ search.experience_level.id_for_label }}">{{ search.experience_level.label }}</label>
+            {{ search.experience_level }}
+          </div>
+          <div class="field">
+            <label for="{{ search.employment_type.id_for_label }}">{{ search.employment_type.label }}</label>
+            {{ search.employment_type }}
+          </div>
+        </div>
+        <div id="job-search-progress" class="upload-progress" hidden>
+          <div class="upload-progress-top">
+            <span id="job-search-status" role="status" aria-live="polite">Searching job listings…</span>
+            <span id="job-search-pct" class="badge badge-accent">0%</span>
+          </div>
+          <div class="progress-track" role="progressbar" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100">
+            <div id="job-search-fill" class="progress-fill" style="width:0%"></div>
+          </div>
+        </div>
+        <div class="form-actions" style="justify-content:space-between">
+          <label class="pill-toggle">
+            {{ search.use_resume }}
+            <span class="pill-switch" aria-hidden="true"></span>
+            <span>Use my resume context</span>
+          </label>
+          <button data-loading-text="Searching…">Search jobs</button>
+        </div>
+        {% if not resume_ranked and search.use_resume.value %}
+        <small style="margin-top:8px">No resume saved yet — <a href="{% url 'profile' %}">upload your resume</a> to rank jobs with your resume.</small>
+        {% endif %}
+      </form>
+      <div class="ext-links">
+        <a class="ext-link" href="{{ indeed_url }}" target="_blank" rel="noopener">Search Indeed ↗</a>
+        <a class="ext-link" href="{{ linkedin_search_url }}" target="_blank" rel="noopener">Search LinkedIn ↗</a>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="matching-jobs">
+      <div class="card-head">
+        <div class="card-title-group">
+          <h2 id="matching-jobs">Matching jobs</h2>
+          {% if has_results %}<span class="badge badge-accent">{{ listings|length }}</span>{% endif %}
+        </div>
+        {% if has_results %}<small>Updated <time class="local-dt" datetime="{{ listing_cache.fetched_at|date:'c' }}" data-format="short">{{ listing_cache.fetched_at|date:"M j, H:i" }}</time></small>{% endif %}
+      </div>
+      {% if search_error %}<p class="notice" role="status">{{ search_error }}{% if has_results %} Showing cached results.{% endif %}</p>{% endif %}
+      {% if has_results %}
+      <ul class="job-list" tabindex="0" aria-labelledby="matching-jobs">
+        {% for listing in listings %}
+        <li class="job-item">
+          <div class="job-item-main">
+            <a class="job-item-title" href="{% url 'job_detail' listing_cache.pk listing.key %}">{{ listing.title }}</a>
+            <small>{{ listing.company }}{% if listing.location %} · {{ listing.location }}{% endif %}{% if listing.publisher %} · {{ listing.publisher }}{% endif %}</small>
+            {% if listing.employment_type or listing.is_remote or listing.experience or listing.salary or listing.visa_sponsorship %}
+            <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px">
+              {% if listing.employment_type %}<span class="badge">{{ listing.employment_type }}</span>{% endif %}
+              {% if listing.is_remote %}<span class="badge badge-info">Remote</span>{% endif %}
+              {% if listing.experience %}<span class="badge">{{ listing.experience }}</span>{% endif %}
+              {% if listing.salary %}<span class="badge badge-success">{{ listing.salary }}</span>{% endif %}
+              {% if listing.visa_sponsorship %}<span class="badge {% if listing.visa_sponsorship == 'Visa sponsorship' %}badge-success{% else %}badge-warn{% endif %}">{{ listing.visa_sponsorship }}</span>{% endif %}
+            </div>
+            {% endif %}
+            {% if listing.fit_reason %}<small class="reason">{{ listing.fit_reason }}</small>{% endif %}
+          </div>
+          <div class="job-item-side">
+            {% if listing.match_percent is not None %}
+            <strong class="badge {% if listing.match_percent >= 70 %}badge-success{% elif listing.match_percent >= 40 %}badge-warn{% else %}badge-danger{% endif %}">{{ listing.match_percent }}% required-skill match</strong>
+            {% elif listing.fit_percent is not None %}
+            <strong class="badge {% if listing.fit_percent >= 70 %}badge-success{% elif listing.fit_percent >= 40 %}badge-warn{% else %}badge-danger{% endif %}">{{ listing.fit_percent }}% resume fit</strong>
+            {% endif %}
+            <a class="btn btn-secondary btn-sm" href="{% url 'job_detail' listing_cache.pk listing.key %}">View →</a>
+          </div>
+        </li>
+        {% empty %}
+        <li class="empty-state">No openings were returned. Try the Indeed or LinkedIn links above.</li>
+        {% endfor %}
+      </ul>
+      {% elif not search_error %}
+      <div class="empty-state">Select a role and market, then click <strong>Search jobs</strong> to load openings.</div>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="stack">
+    <section class="card" id="manual-analysis">
+      <div class="card-head">
+        <h2>Analyze a job</h2>
+        <span class="badge badge-accent">AI</span>
+      </div>
+      <p class="card-sub">Import a posting link or paste any job description to extract skills and compare them with your profile.</p>
+      <form method="post">{% csrf_token %}
+        <input type="hidden" name="action" value="job_url">
+        <div class="field">
+          <label for="{{ job_url.url.id_for_label }}">{{ job_url.url.label }}</label>
+          {{ job_url.url.errors }}
+          {{ job_url.url }}
+        </div>
+        <button class="btn-block" data-loading-text="Importing…">Find Skill Gaps</button>
+      </form>
+      <details {% if job_url.errors or job.errors %}open{% endif %}>
+        <summary>Paste a job description instead</summary>
+        <form method="post" style="margin-top:10px">{% csrf_token %}
+          <input type="hidden" name="action" value="job">
+          <div class="field">
+            <label for="{{ job.description.id_for_label }}">{{ job.description.label }}</label>
+            {{ job.description.errors }}
+            {{ job.description }}
+          </div>
+          <button class="btn-secondary btn-block" data-loading-text="Extracting requirements…">Review requirements</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>Analysis history</h2>
+        {% if history %}<span class="badge">{{ history|length }}</span>{% endif %}
+      </div>
+      {% if history %}
+      <ul class="history-list">
+        {% for item in history %}
+        <li class="history-item">
+          <a href="{% url 'analysis' item.pk %}">
+            <span class="history-meta">
+              <span class="history-title">{{ item.title|default:"Untitled job" }}</span>
+              <small>{% if item.company %}{{ item.company }} · {% endif %}<time class="local-dt" datetime="{{ item.created|date:'c' }}" data-format="date">{{ item.created|date:"M j, Y" }}</time></small>
+            </span>
+            {% if item.result.total %}
+            <span class="badge {% if item.result.matched == item.result.total %}badge-success{% elif item.result.matched > 0 %}badge-warn{% else %}badge-danger{% endif %}">{{ item.result.matched }}/{{ item.result.total }}</span>
+            {% else %}
+            <span class="badge">View</span>
+            {% endif %}
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <div class="empty-state">Your saved comparisons will appear here.</div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}
