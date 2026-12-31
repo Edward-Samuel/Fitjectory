@@ -646,6 +646,283 @@ def _fetch_remotive(role_query, market_query):
     return items
 
 
+def _fetch_recruitee_company(company):
+    data = _cached_get(
+        f"free-feed:recruitee:{company}",
+        3600,
+        f"https://{company}.recruitee.com/api/offers",
+    )
+    rows = data.get("offers", []) if isinstance(data, dict) else []
+    items = []
+    company_name = company.replace("-", " ").title()
+    for row in rows[:80]:
+        if not isinstance(row, dict):
+            continue
+        loc = row.get("location") or ", ".join(
+            p for p in (row.get("city"), row.get("country")) if isinstance(p, str) and p.strip()
+        )
+        item = _normalize_job(
+            source="Recruitee",
+            raw_id=f"{company}:{row.get('id', '')}",
+            title=row.get("title") or "",
+            company=company_name,
+            location=loc or "",
+            description=row.get("description") or row.get("requirements") or "",
+            url=row.get("careers_url") or row.get("url") or "",
+            employment_type=row.get("employment_type_code") or "",
+            is_remote=bool(row.get("remote")) or "remote" in str(loc).lower(),
+        )
+        if item:
+            items.append(item)
+    return items
+
+
+def _fetch_smartrecruiters_company(company):
+    data = _cached_get(
+        f"free-feed:sr:{company}",
+        3600,
+        f"https://api.smartrecruiters.com/v1/companies/{company}/postings",
+        params={"limit": 80},
+    )
+    rows = data.get("content", []) if isinstance(data, dict) else []
+    items = []
+    company_name = company.replace("-", " ").title()
+    for row in rows[:80]:
+        if not isinstance(row, dict):
+            continue
+        loc_obj = row.get("location") if isinstance(row.get("location"), dict) else {}
+        loc = ", ".join(
+            p for p in (loc_obj.get("city"), loc_obj.get("country")) if isinstance(p, str) and p.strip()
+        )
+        emp = row.get("typeOfEmployment") if isinstance(row.get("typeOfEmployment"), dict) else {}
+        pid = str(row.get("id") or "")
+        item = _normalize_job(
+            source="SmartRecruiters",
+            raw_id=f"{company}:{pid}",
+            title=row.get("name") or "",
+            company=(row.get("company") or {}).get("name") if isinstance(row.get("company"), dict) else company_name,
+            location=loc,
+            description="",
+            url=f"https://jobs.smartrecruiters.com/{company}/{pid}" if pid else "",
+            employment_type=emp.get("label") or "",
+            is_remote=bool(loc_obj.get("remote")) or "remote" in loc.lower(),
+        )
+        if item:
+            items.append(item)
+    return items
+
+
+def _fetch_workable_company(company):
+    data = _cached_get(
+        f"free-feed:workable:{company}",
+        3600,
+        f"https://apply.workable.com/api/v1/widget/accounts/{company}",
+    )
+    rows = data.get("jobs", []) if isinstance(data, dict) else []
+    items = []
+    company_name = company.replace("-", " ").title()
+    for row in rows[:80]:
+        if not isinstance(row, dict):
+            continue
+        loc = ", ".join(
+            p for p in (row.get("city"), row.get("country")) if isinstance(p, str) and p.strip()
+        )
+        item = _normalize_job(
+            source="Workable",
+            raw_id=f"{company}:{row.get('shortcode') or row.get('id') or ''}",
+            title=row.get("title") or "",
+            company=company_name,
+            location=loc,
+            description=row.get("department") or "",
+            url=row.get("url") or row.get("shortlink") or "",
+            employment_type=row.get("employment_type") or "",
+            is_remote=bool(row.get("telecommuting")) or "remote" in loc.lower(),
+        )
+        if item:
+            items.append(item)
+    return items
+
+
+def _fetch_usajobs(role_query):
+    api_key = getattr(settings, "USAJOBS_API_KEY", "")
+    user_agent = getattr(settings, "USAJOBS_USER_AGENT", "")
+    if not api_key or not user_agent:
+        return []
+    keywords = _role_keywords(role_query)
+    kw = " ".join(keywords[:3]) if keywords else role_query
+    cache_sig = sha256(kw.encode()).hexdigest()[:16]
+    cache_key = f"free-feed:usajobs:{cache_sig}"
+    data = django_cache.get(cache_key)
+    if data is None:
+        resp = requests.get(
+            "https://data.usajobs.gov/api/search",
+            params={"Keyword": kw, "ResultsPerPage": 25},
+            headers={
+                "Authorization-Key": api_key,
+                "User-Agent": user_agent,
+                "Accept": "application/json",
+            },
+            timeout=REQUEST_TIMEOUT,
+            allow_redirects=False,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        django_cache.set(cache_key, data, 1800)
+
+    items = []
+    rows = ((data.get("SearchResult") or {}).get("SearchResultItems") or []) if isinstance(data, dict) else []
+    for entry in rows[:25]:
+        desc_obj = entry.get("MatchedObjectDescriptor") if isinstance(entry, dict) else None
+        if not isinstance(desc_obj, dict):
+            continue
+        remun = desc_obj.get("PositionRemuneration") or []
+        salary = ""
+        if isinstance(remun, list) and remun and isinstance(remun[0], dict):
+            salary = _format_salary_range(
+                remun[0].get("MinimumRange"),
+                remun[0].get("MaximumRange"),
+                "USD",
+                remun[0].get("RateIntervalCode") or "",
+            )
+        apply_uris = desc_obj.get("ApplyURI") or []
+        summary = ((desc_obj.get("UserArea") or {}).get("Details") or {}).get("JobSummary") or ""
+        loc = desc_obj.get("PositionLocationDisplay") or ""
+        item = _normalize_job(
+            source="USAJOBS",
+            raw_id=str(entry.get("MatchedObjectId") or ""),
+            title=desc_obj.get("PositionTitle") or "",
+            company=desc_obj.get("OrganizationName") or "US Federal Government",
+            location=loc,
+            description=summary,
+            url=apply_uris[0] if isinstance(apply_uris, list) and apply_uris else (desc_obj.get("PositionURI") or ""),
+            is_remote="remote" in str(loc).lower(),
+            salary=salary,
+        )
+        if item:
+            items.append(item)
+    return items
+
+
+def _fetch_arbeitsagentur(role_query):
+    api_key = getattr(settings, "ARBEITSAGENTUR_API_KEY", "")
+    if not api_key:
+        return []
+    keywords = _role_keywords(role_query)
+    kw = " ".join(keywords[:3]) if keywords else role_query
+    cache_sig = sha256(kw.encode()).hexdigest()[:16]
+    cache_key = f"free-feed:arbeitsagentur:{cache_sig}"
+    data = django_cache.get(cache_key)
+    if data is None:
+        resp = requests.get(
+            "https://jobsuche.api.bund.dev/pc/v6/jobs",
+            params={"was": kw, "wo": "Deutschland", "size": 25},
+            headers={"X-API-Key": api_key, "Accept": "application/json"},
+            timeout=REQUEST_TIMEOUT,
+            allow_redirects=False,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        django_cache.set(cache_key, data, 1800)
+
+    items = []
+    rows = data.get("stellenangebote", []) if isinstance(data, dict) else []
+    for row in rows[:25]:
+        if not isinstance(row, dict):
+            continue
+        ort_obj = row.get("arbeitsort") if isinstance(row.get("arbeitsort"), dict) else {}
+        loc = ", ".join(p for p in (ort_obj.get("ort"), ort_obj.get("land")) if isinstance(p, str) and p.strip())
+        hash_id = str(row.get("hashId") or row.get("refnr") or "")
+        item = _normalize_job(
+            source="Arbeitsagentur",
+            raw_id=hash_id,
+            title=row.get("titel") or row.get("beruf") or "",
+            company=row.get("arbeitgeber") or "",
+            location=loc or "Germany",
+            description=row.get("beruf") or "",
+            url=row.get("externeUrl") or (f"https://www.arbeitsagentur.de/jobsuche/jobdetail/{hash_id}" if hash_id else ""),
+            is_remote="remote" in loc.lower(),
+        )
+        if item:
+            items.append(item)
+    return items
+
+
+LOCATION_ATS_BOARDS = {
+    "india": (
+        ("lever", "meesho"),
+        ("lever", "cred"),
+        ("greenhouse", "stripe"),
+        ("greenhouse", "databricks"),
+        ("greenhouse", "cloudflare"),
+    ),
+    "dubai": (
+        ("greenhouse", "careem"),
+        ("smartrecruiters", "DeliveryHero"),
+        ("greenhouse", "scaleai"),
+        ("greenhouse", "cloudflare"),
+        ("greenhouse", "databricks"),
+    ),
+    "singapore": (
+        ("greenhouse", "stripe"),
+        ("greenhouse", "wise"),
+        ("greenhouse", "cloudflare"),
+        ("greenhouse", "databricks"),
+        ("greenhouse", "airbnb"),
+    ),
+    "united states": (
+        ("greenhouse", "anthropic"),
+        ("ashby", "openai"),
+        ("greenhouse", "stripe"),
+        ("greenhouse", "databricks"),
+        ("lever", "palantir"),
+    ),
+    "united kingdom": (
+        ("greenhouse", "monzo"),
+        ("greenhouse", "wise"),
+        ("greenhouse", "anthropic"),
+        ("ashby", "elevenlabs"),
+        ("lever", "palantir"),
+    ),
+    "canada": (
+        ("ashby", "cohere"),
+        ("greenhouse", "stripe"),
+        ("greenhouse", "databricks"),
+        ("greenhouse", "cloudflare"),
+        ("greenhouse", "gitlab"),
+    ),
+    "germany": (
+        ("greenhouse", "celonis"),
+        ("greenhouse", "n26"),
+        ("smartrecruiters", "BoschGroup"),
+        ("smartrecruiters", "DeliveryHero"),
+        ("greenhouse", "cloudflare"),
+    ),
+    "australia": (
+        ("greenhouse", "cloudflare"),
+        ("greenhouse", "stripe"),
+        ("greenhouse", "databricks"),
+        ("greenhouse", "gitlab"),
+        ("greenhouse", "figma"),
+    ),
+    "remote": (
+        ("greenhouse", "gitlab"),
+        ("ashby", "posthog"),
+        ("ashby", "linear"),
+        ("greenhouse", "vercel"),
+        ("ashby", "perplexity"),
+    ),
+}
+
+ATS_FETCHERS = {
+    "greenhouse": ("Greenhouse", _fetch_greenhouse_board),
+    "lever": ("Lever", _fetch_lever_site),
+    "ashby": ("Ashby", _fetch_ashby_board),
+    "recruitee": ("Recruitee", _fetch_recruitee_company),
+    "smartrecruiters": ("SmartRecruiters", _fetch_smartrecruiters_company),
+    "workable": ("Workable", _fetch_workable_company),
+}
+
+
 def _select_fetchers(role_query, market_query):
     market_lower = (market_query or "").strip().lower()
     tasks = [
@@ -656,6 +933,10 @@ def _select_fetchers(role_query, market_query):
         tasks.append(("Youth4work", lambda: _fetch_youth4work(role_query, market_query)))
     if market_lower in {"germany", "united kingdom", "remote"}:
         tasks.append(("Arbeitnow", lambda: _fetch_arbeitnow(role_query, market_query)))
+    if market_lower == "germany" and getattr(settings, "ARBEITSAGENTUR_API_KEY", ""):
+        tasks.append(("Arbeitsagentur", lambda: _fetch_arbeitsagentur(role_query)))
+    if market_lower in {"united states", "remote", ""} and getattr(settings, "USAJOBS_API_KEY", "") and getattr(settings, "USAJOBS_USER_AGENT", ""):
+        tasks.append(("USAJOBS", lambda: _fetch_usajobs(role_query)))
     if market_lower == "remote" or not market_lower:
         tasks.extend([
             ("Jobicy", lambda: _fetch_jobicy(role_query, market_query)),
@@ -669,12 +950,20 @@ def _select_fetchers(role_query, market_query):
             ("Remotive", lambda: _fetch_remotive(role_query, market_query)),
         ])
 
-    for board in getattr(settings, "ATS_GREENHOUSE_BOARDS", ()):
-        tasks.append((f"Greenhouse:{board}", lambda b=board: _fetch_greenhouse_board(b)))
-    for site in getattr(settings, "ATS_LEVER_SITES", ()):
-        tasks.append((f"Lever:{site}", lambda s=site: _fetch_lever_site(s)))
-    for board in getattr(settings, "ATS_ASHBY_BOARDS", ()):
-        tasks.append((f"Ashby:{board}", lambda b=board: _fetch_ashby_board(b)))
+    configured_ats = (
+        [("greenhouse", b) for b in getattr(settings, "ATS_GREENHOUSE_BOARDS", ())]
+        + [("lever", s) for s in getattr(settings, "ATS_LEVER_SITES", ())]
+        + [("ashby", b) for b in getattr(settings, "ATS_ASHBY_BOARDS", ())]
+        + [("recruitee", c) for c in getattr(settings, "ATS_RECRUITEE_COMPANIES", ())]
+        + [("smartrecruiters", c) for c in getattr(settings, "ATS_SMARTRECRUITERS_COMPANIES", ())]
+        + [("workable", c) for c in getattr(settings, "ATS_WORKABLE_COMPANIES", ())]
+    )
+    ats_targets = configured_ats or list(
+        LOCATION_ATS_BOARDS.get(market_lower, LOCATION_ATS_BOARDS["remote"])
+    )
+    for ats_kind, slug in ats_targets:
+        label, fn = ATS_FETCHERS[ats_kind]
+        tasks.append((f"{label}:{slug}", lambda f=fn, s=slug: f(s)))
     return tasks
 
 

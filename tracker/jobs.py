@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from hashlib import sha256
 import logging
@@ -228,22 +229,27 @@ def fetch_jobs(role_query, market_query, *, employment_type=""):
                 "salary": _format_salary(row),
                 "experience": _format_experience(row),
             })
-    job_list = list(jobs.values())
-    visa_map = classify_jobs_visa(job_list)
-    exp_map = classify_jobs_experience([item for item in job_list if not item.get("experience")])
-    for item in job_list:
-        if visa := visa_map.get(item["key"]):
-            item["visa_sponsorship"] = visa
-        if not item.get("experience") and (exp := exp_map.get(item["key"])):
-            item["experience"] = exp
-    return job_list
+    return _enrich_metadata(list(jobs.values()))
 
 
 def _enrich_metadata(job_list):
     if not job_list:
         return job_list
-    visa_map = classify_jobs_visa(job_list)
-    exp_map = classify_jobs_experience([item for item in job_list if not item.get("experience")])
+    need_visa = any(not item.get("visa_sponsorship") for item in job_list)
+    missing_exp = [item for item in job_list if not item.get("experience")]
+    visa_map = {}
+    exp_map = {}
+    if need_visa and missing_exp:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            visa_future = pool.submit(classify_jobs_visa, job_list)
+            exp_future = pool.submit(classify_jobs_experience, missing_exp)
+            visa_map = visa_future.result()
+            exp_map = exp_future.result()
+    elif need_visa:
+        visa_map = classify_jobs_visa(job_list)
+    elif missing_exp:
+        exp_map = classify_jobs_experience(missing_exp)
+
     for item in job_list:
         if not item.get("visa_sponsorship") and (visa := visa_map.get(item["key"])):
             item["visa_sponsorship"] = visa

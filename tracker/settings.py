@@ -114,23 +114,26 @@ ENABLE_FREE_JOB_FEEDS = os.getenv("ENABLE_FREE_JOB_FEEDS", "1").strip().lower() 
     "1", "true", "yes", "on",
 }
 ATS_GREENHOUSE_BOARDS = tuple(
-    board.strip() for board in os.getenv(
-        "ATS_GREENHOUSE_BOARDS",
-        "anthropic,scaleai,huggingface,databricks",
-    ).split(",") if board.strip()
+    board.strip() for board in os.getenv("ATS_GREENHOUSE_BOARDS", "").split(",") if board.strip()
 )
 ATS_LEVER_SITES = tuple(
-    site.strip() for site in os.getenv(
-        "ATS_LEVER_SITES",
-        "mistral",
-    ).split(",") if site.strip()
+    site.strip() for site in os.getenv("ATS_LEVER_SITES", "").split(",") if site.strip()
 )
 ATS_ASHBY_BOARDS = tuple(
-    board.strip() for board in os.getenv(
-        "ATS_ASHBY_BOARDS",
-        "openai,perplexity,linear",
-    ).split(",") if board.strip()
+    board.strip() for board in os.getenv("ATS_ASHBY_BOARDS", "").split(",") if board.strip()
 )
+ATS_RECRUITEE_COMPANIES = tuple(
+    c.strip() for c in os.getenv("ATS_RECRUITEE_COMPANIES", "").split(",") if c.strip()
+)
+ATS_SMARTRECRUITERS_COMPANIES = tuple(
+    c.strip() for c in os.getenv("ATS_SMARTRECRUITERS_COMPANIES", "").split(",") if c.strip()
+)
+ATS_WORKABLE_COMPANIES = tuple(
+    c.strip() for c in os.getenv("ATS_WORKABLE_COMPANIES", "").split(",") if c.strip()
+)
+USAJOBS_API_KEY = os.getenv("USAJOBS_API_KEY", "").strip()
+USAJOBS_USER_AGENT = os.getenv("USAJOBS_USER_AGENT", "").strip()
+ARBEITSAGENTUR_API_KEY = os.getenv("ARBEITSAGENTUR_API_KEY", "").strip()
 
 NVIDIA_API_KEY = os.getenv("NVIDIA_API_KEY", "")
 NVIDIA_CHAT_MODEL = os.getenv("NVIDIA_CHAT_MODEL", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning")

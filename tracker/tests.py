@@ -1064,3 +1064,101 @@ class FreeJobFeedsTests(TestCase):
             self.assertNotContains(page, "Product Manager of AI Applications")
             self.assertNotContains(page, "Head of Solutions Engineering")
             self.assertNotContains(page, "Risk Engineering")
+
+    def test_extra_ats_and_government_feeds_and_parallel_enrichment(self):
+        def fake_get(url, **kwargs):
+            if "recruitee.com" in url:
+                return self._mock_response({"offers": [{
+                    "id": 10, "title": "AI/ML Engineer", "city": "Amsterdam", "country": "Remote",
+                    "description": "Python ML", "careers_url": "https://acme.recruitee.com/o/ai",
+                    "remote": True,
+                }]})
+            if "smartrecruiters.com" in url:
+                return self._mock_response({"content": [{
+                    "id": "sr-1", "name": "Backend Engineer",
+                    "company": {"name": "SmartCo"},
+                    "location": {"city": "Berlin", "country": "Germany", "remote": False},
+                    "typeOfEmployment": {"label": "Full-time"},
+                }]})
+            if "workable.com" in url:
+                return self._mock_response({"jobs": [{
+                    "shortcode": "W1", "title": "Backend Engineer", "city": "London", "country": "UK",
+                    "telecommuting": True, "url": "https://apply.workable.com/workco/j/W1/",
+                    "employment_type": "Full-time",
+                }]})
+            if "usajobs.gov" in url:
+                return self._mock_response({"SearchResult": {"SearchResultItems": [{
+                    "MatchedObjectId": "usa-1",
+                    "MatchedObjectDescriptor": {
+                        "PositionTitle": "AI/ML Engineer",
+                        "OrganizationName": "NSF",
+                        "PositionLocationDisplay": "Remote",
+                        "ApplyURI": ["https://www.usajobs.gov/job/1"],
+                        "PositionRemuneration": [{"MinimumRange": "130000", "MaximumRange": "160000", "RateIntervalCode": "PA"}],
+                        "UserArea": {"Details": {"JobSummary": "Federal AI research."}},
+                    },
+                }]}})
+            if "jobsuche.api.bund.dev" in url:
+                return self._mock_response({"stellenangebote": [{
+                    "hashId": "ba-1",
+                    "titel": "Backend Engineer",
+                    "arbeitgeber": "BundTech",
+                    "arbeitsort": {"ort": "Berlin", "land": "Germany"},
+                    "externeUrl": "https://example.de/jobs/ba-1",
+                }]})
+            return self._mock_response({"jobs": []})
+
+        with override_settings(
+            ATS_GREENHOUSE_BOARDS=(),
+            ATS_LEVER_SITES=(),
+            ATS_ASHBY_BOARDS=(),
+            ATS_RECRUITEE_COMPANIES=("acme",),
+            ATS_SMARTRECRUITERS_COMPANIES=("smartco",),
+            ATS_WORKABLE_COMPANIES=("workco",),
+            USAJOBS_API_KEY="usa-key",
+            USAJOBS_USER_AGENT="fitjectory@example.com",
+            ARBEITSAGENTUR_API_KEY="ba-key",
+        ), patch("tracker.job_feeds.requests.get", side_effect=fake_get), \
+                patch("tracker.jobs.classify_jobs_visa", return_value={}) as visa_mock, \
+                patch("tracker.jobs.classify_jobs_experience", return_value={}) as exp_mock:
+            self.assertRedirects(
+                self.client.post("/", {"action": "search", "role": "AI/ML Engineer", "market": "Remote"}),
+                "/",
+            )
+            remote_page = self.client.get("/")
+            self.assertContains(remote_page, "Recruitee")
+            self.assertContains(remote_page, "USAJOBS")
+            visa_mock.assert_called_once()
+            exp_mock.assert_called_once()
+
+            cache.clear()
+            self.assertRedirects(
+                self.client.post("/", {"action": "search", "role": "Backend Engineer", "market": "Germany"}),
+                "/",
+            )
+            de_page = self.client.get("/")
+            self.assertContains(de_page, "SmartRecruiters")
+            self.assertContains(de_page, "Arbeitsagentur")
+
+    def test_location_specific_top_5_ats_selection(self):
+        from tracker.job_feeds import _select_fetchers
+
+        with override_settings(
+            ATS_GREENHOUSE_BOARDS=(),
+            ATS_LEVER_SITES=(),
+            ATS_ASHBY_BOARDS=(),
+            ATS_RECRUITEE_COMPANIES=(),
+            ATS_SMARTRECRUITERS_COMPANIES=(),
+            ATS_WORKABLE_COMPANIES=(),
+        ):
+            dubai_names = [name for name, _ in _select_fetchers("AI/ML Engineer", "Dubai")]
+            self.assertIn("Greenhouse:careem", dubai_names)
+            self.assertIn("SmartRecruiters:DeliveryHero", dubai_names)
+
+            india_names = [name for name, _ in _select_fetchers("AI/ML Engineer", "India")]
+            self.assertIn("Lever:meesho", india_names)
+            self.assertIn("Lever:cred", india_names)
+
+            germany_names = [name for name, _ in _select_fetchers("Backend Engineer", "Germany")]
+            self.assertIn("Greenhouse:celonis", germany_names)
+            self.assertIn("SmartRecruiters:BoschGroup", germany_names)
