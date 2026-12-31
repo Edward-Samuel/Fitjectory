@@ -2,6 +2,8 @@
 
 Fitjectory helps you discover job openings across public feeds and company career boards, rank roles against your resume, and compare job descriptions against your verified skills using AI.
 
+**Live app:** [https://fitjectory.onrender.com](https://fitjectory.onrender.com)
+
 ## Features
 
 - **Multi-source job search:** Searches free public job feeds and location-specific employer ATS boards in parallel, with optional JSearch fallback. Filter by role, location, experience level, and job type.
