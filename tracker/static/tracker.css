@@ -1398,18 +1398,52 @@ summary:hover { color: var(--ink); }
 @media (max-width: 900px) {
   .grid, .grid-profile { grid-template-columns: 1fr; }
   .stats-row { grid-template-columns: 1fr; }
+  .job-list { max-height: none; overflow-y: visible; padding-right: 0; }
 }
 @media (max-width: 640px) {
+  main { padding-bottom: 84px; }
   .search-row { grid-template-columns: 1fr; }
   .field-row { grid-template-columns: 1fr; }
-  .job-item { flex-direction: column; align-items: flex-start; }
-  .job-item-side { flex-direction: row; align-items: center; }
+  .card-head { flex-wrap: wrap; gap: 8px; }
+  .job-item { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .job-item-side {
+    width: 100%;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 2px;
+  }
+  .saved-doc { flex-direction: column; align-items: stretch; }
+  .doc-actions { justify-content: flex-end; }
+  .form-actions { flex-direction: column; align-items: stretch; }
+  .form-actions > button,
+  .form-actions > .btn { width: 100%; justify-content: center; }
+  .ext-links { display: grid; grid-template-columns: 1fr 1fr; }
+  .ext-link { justify-content: center; }
   .req-row { grid-template-columns: 1fr auto; }
   .req-row select { grid-column: 1 / -1; }
-  nav { gap: 8px; }
-  .nav-link { padding: 6px 8px; font-size: 0.82rem; }
+  nav { flex-wrap: wrap; padding: 10px 14px; gap: 10px; }
+  .nav-links {
+    order: 3;
+    width: 100%;
+    border-top: 1px solid var(--border);
+    padding-top: 8px;
+    gap: 6px;
+  }
+  .nav-link {
+    flex: 1;
+    min-height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 6px 8px;
+    font-size: 0.85rem;
+  }
+  input, select, textarea { font-size: 16px; }
+  button:not(.btn-sm):not(.chip-remove):not(.theme-toggle):not(.chat-icon-btn):not(.chat-send-btn),
+  .btn:not(.btn-sm) { min-height: 44px; }
   .auth-card { padding: 24px 20px; }
-  .card { padding: 18px; }
+  .card { padding: 16px; }
 }
 
 .doc-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
