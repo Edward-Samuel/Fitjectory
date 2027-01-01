@@ -12,4 +12,4 @@ COPY . .
 RUN DJANGO_DEBUG=1 python manage.py collectstatic --noinput
 
 EXPOSE 8000
-CMD sh -c "python manage.py migrate --noinput && python manage.py createcachetable && gunicorn tracker.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers 2 --timeout 60"
+CMD sh -c "python manage.py migrate --noinput && python manage.py createcachetable && gunicorn tracker.wsgi:application --bind 0.0.0.0:${PORT:-8000} --workers 1 --threads 4 --max-requests 500 --max-requests-jitter 50 --timeout 60"

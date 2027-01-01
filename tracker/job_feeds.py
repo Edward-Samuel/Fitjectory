@@ -59,7 +59,7 @@ class _HTMLTextExtractor(HTMLParser):
         raw = unescape("".join(self._parts))
         lines = [line.strip() for line in raw.splitlines()]
         cleaned = "\n".join(line for line in lines if line)
-        return re.sub(r"\n{3,}", "\n\n", cleaned).strip()[:30000]
+        return re.sub(r"\n{3,}", "\n\n", cleaned).strip()[:6000]
 
 
 def clean_html(value):
@@ -166,7 +166,9 @@ def _cached_get(cache_key, ttl_seconds, url, *, params=None):
     )
     resp.raise_for_status()
     data = resp.json()
-    django_cache.set(cache_key, data, timeout=ttl_seconds)
+    raw_len = len(getattr(resp, "content", b"") or b"")
+    if raw_len <= 1_500_000:
+        django_cache.set(cache_key, data, timeout=ttl_seconds)
     return data
 
 
@@ -974,7 +976,7 @@ def fetch_free_jobs(role_query, market_query, *, employment_type="", limit=20):
     raw_items = []
     any_ok = False
 
-    with ThreadPoolExecutor(max_workers=6) as pool:
+    with ThreadPoolExecutor(max_workers=3) as pool:
         future_map = {pool.submit(fn): name for name, fn in tasks}
         for future in as_completed(future_map):
             name = future_map[future]
